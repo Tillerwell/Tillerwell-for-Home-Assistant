@@ -50,6 +50,8 @@
       "heater_care_learned_width": {"default": "mdi:arrow-expand-vertical"},
       "heater_care_early_stop_unseen": {"default": "mdi:alert-circle-outline"},
       "auto_start_at": {"default": "mdi:thermometer-auto"},
+      "set_temperature": {"default": "mdi:thermostat"},
+      "heater_care_centre_lift": {"default": "mdi:arrow-up-bold-outline"},
       "auto_note": {"default": "mdi:message-text-outline"},
       "elapsed_min": {"default": "mdi:timer-outline"},
       "fault_name": {"default": "mdi:alert-circle-outline"},

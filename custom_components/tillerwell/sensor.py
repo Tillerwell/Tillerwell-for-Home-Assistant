@@ -391,6 +391,18 @@ SENSORS: tuple[HearthSensorDescription, ...] = (
         required_field="auto_start_at",
         value_fn=_status("auto_start_at"),
     ),
+    # The thermostat's set temperature as a measurement, so Home Assistant keeps it in long-term statistics beside the
+    # room's own reading (the climate entity's target is only kept for the recorder's short history).
+    HearthSensorDescription(
+        key="set_temperature",
+        translation_key="set_temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        suggested_display_precision=1,
+        required_field="auto_high",
+        value_fn=_status("auto_high"),
+    ),
     # Heater Care (firmware 1.47): the working range the thermostat runs on, the run locks, and what it learned.
     _care_temperature("work_low"),
     _care_temperature("work_high", entity_registry_enabled_default=False),
@@ -420,6 +432,18 @@ SENSORS: tuple[HearthSensorDescription, ...] = (
         value_fn=_thermo("rise_rate"),
     ),
     _care_temperature("dip_below", device_class=None, entity_category=EntityCategory.DIAGNOSTIC),
+    # Hearth 1.101: how far the working range sits above the set temperature so the room averages it; unavailable on
+    # older firmware. Its attributes carry the room's typical average against the set temperature and the cycles kept.
+    HearthSensorDescription(
+        key="heater_care_centre_lift",
+        translation_key="heater_care_centre_lift",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        required_field="thermo",
+        value_fn=_thermo("centre_lift"),
+    ),
     _care_text("holding"),
     _care_text("reason", entity_category=EntityCategory.DIAGNOSTIC),
     _care_text("sensor", entity_category=EntityCategory.DIAGNOSTIC),

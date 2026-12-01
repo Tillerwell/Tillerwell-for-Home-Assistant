@@ -120,6 +120,8 @@
       "heater_care_cool_typical": {"name": "Typical cool-down"},
       "heater_care_rise_rate": {"name": "Heating speed"},
       "heater_care_dip_below": {"name": "Dip below range"},
+      "heater_care_centre_lift": {"name": "Range lift"},
+      "set_temperature": {"name": "Set temperature"},
       "heater_care_holding": {"name": "Heater Care holding stop"},
       "heater_care_reason": {"name": "Heater Care range reason"},
       "heater_care_sensor": {"name": "Heater Care sensor"},

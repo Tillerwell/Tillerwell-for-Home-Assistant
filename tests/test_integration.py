@@ -799,6 +799,27 @@ async def test_early_start_attributes(
     assert s.attributes["early_net_rate"] == 0.0069 and s.attributes["early_climb"] == 0.08
 
 
+async def test_set_temperature_and_range_lift(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
+) -> None:
+    """The set temperature as a measurement sensor, and firmware 1.101's range lift."""
+    heater_care_box(aioclient_mock, auto_high=21.5, thermo={**THERMO, "centre_lift": 0.3, "centre_typical": -0.27})
+    await setup(hass, entry)
+    s = hass.states.get("sensor.hearth_a1b2c3_set_temperature")
+    assert s.state == "21.5" and s.attributes["state_class"] == "measurement"
+    lift = hass.states.get("sensor.hearth_a1b2c3_range_lift")
+    assert lift.state == "0.3" and lift.attributes["state_class"] == "measurement"
+
+
+async def test_range_lift_older_firmware(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
+) -> None:
+    """A box before 1.101 has no centre_lift: the sensor is unknown, not zero."""
+    heater_care_box(aioclient_mock)
+    await setup(hass, entry)
+    assert hass.states.get("sensor.hearth_a1b2c3_range_lift").state == "unknown"
+
+
 async def test_heater_care_off_lets_the_run_finish(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
 ) -> None:
