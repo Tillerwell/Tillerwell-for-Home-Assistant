@@ -13,6 +13,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .api import HearthError
+from .const import RECOVERY_FIELD
 from .coordinator import HearthConfigEntry, HearthCoordinator
 from .entity import HearthEntity
 from .reasons import ACTION_PREHEAT, ACTION_PUMP, ACTION_STOP, ACTION_THERMOSTAT_ON
@@ -25,6 +26,13 @@ class HearthButtonDescription(ButtonEntityDescription):
     """A button that runs a coroutine against the coordinator."""
 
     press_fn: Callable[[HearthCoordinator], Coroutine[Any, Any, None]]
+    # Pressable only while this says so of the status document (and unavailable if it is missing).
+    available_fn: Callable[[dict[str, Any]], bool] | None = None
+
+
+def _in_safe_mode(status: dict[str, Any]) -> bool:
+    recovery = status.get(RECOVERY_FIELD)
+    return isinstance(recovery, dict) and bool(recovery.get("safe_mode"))
 
 
 async def _start_preheat(coordinator: HearthCoordinator) -> None:
@@ -89,6 +97,11 @@ async def _reset_learning(coordinator: HearthCoordinator) -> None:
     await coordinator.async_command("thermo_learn_reset")
 
 
+async def _leave_safe_mode(coordinator: HearthCoordinator) -> None:
+    """Firmware 1.103: try normal running again. The box answers, then restarts; a box not in safe mode refuses."""
+    await coordinator.async_command("safe_mode_exit")
+
+
 async def _reboot(coordinator: HearthCoordinator) -> None:
     try:
         await coordinator.client.reboot()
@@ -137,6 +150,14 @@ BUTTONS: tuple[HearthButtonDescription, ...] = (
         entity_registry_enabled_default=False,
         press_fn=_reset_learning,
     ),
+    # Firmware 1.103: only while the box is in safe mode.
+    HearthButtonDescription(
+        key="leave_safe_mode",
+        translation_key="leave_safe_mode",
+        entity_category=EntityCategory.CONFIG,
+        press_fn=_leave_safe_mode,
+        available_fn=_in_safe_mode,
+    ),
     HearthButtonDescription(
         key="reboot",
         device_class=ButtonDeviceClass.RESTART,
@@ -168,3 +189,11 @@ class HearthButton(HearthEntity, ButtonEntity):
     async def async_press(self) -> None:
         """Run the action."""
         await self.entity_description.press_fn(self.coordinator)
+
+    @property
+    def available(self) -> bool:
+        """Unavailable while the box is not in the state the action is for (Leave safe mode)."""
+        if not super().available:
+            return False
+        check = self.entity_description.available_fn
+        return check is None or check(self.coordinator.data.status)

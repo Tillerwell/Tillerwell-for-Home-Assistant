@@ -36,12 +36,17 @@ Control an Autoterm diesel heater from Home Assistant through a **Tillerwell Hea
 | **Set temperature** | The thermostat's set temperature as a sensor, so Home Assistant keeps it in long-term statistics and you can chart it against the room for as long as you like |
 | **Draught detected** (Hearth 1.102) | On while the room sensor has fallen fast, so a door or window looks open. A start waits (see `hold_left_s`) only if the heater is idle; a run already burning carries on. Attributes: `fall`, `reference_temperature`, `since_s`, `hold_left_s` and `last_ended` (recovered, settled or timed_out). *Unknown* before firmware 1.102 |
 | **Start look-ahead** (diagnostic, Hearth 1.102) | How far the thermostat's start point has been raised to allow for the room still falling after a start. *Unknown* before firmware 1.102 |
+| **Safe mode** (problem sensor), **Last restart**, **Bad restarts**, **Leave safe mode** (button) | Hearth firmware 1.103 watches itself and restarts if it fails. After three bad restarts in a row it runs in safe mode (see below). *Safe mode* is on while it does; its attributes are `reason`, `since`, `retry_at` and `bad_restarts`. *Last restart* says why the box last restarted (power on, low voltage, update, restarted by request, health check, crash, watchdog or rolled back), with `detail`, `at` and `ran_for_s` (how long it had been up) as attributes. *Bad restarts* counts the failed restarts in a row and is disabled by default. *Leave safe mode* asks the box to try normal running again and is only available while it is in safe mode. All *Unavailable* before firmware 1.103 |
 | **Next start temperature** | The cabin temperature the thermostat's next start happens at. Needs RoamOS 1.0038 or later; *Unavailable* before that |
 | **Bypass, Use external temperature** (switches) | Bypass makes the box relay only and never send a command |
 | Diagnostics | Heater and controller link, stale data, Wi-Fi signal, clock set, running without controller, last command; line errors, unanswered commands and box uptime are disabled by default |
 | Extended telemetry (off by default) | Flame, board and overheat temperatures, fuel pump, output. Enable the *Extended telemetry probing* switch on the box first (experimental). These show *Unavailable* until the heater actually answers; many heaters on a live controller bus never do |
 
 Everything is polled from the box every 5 seconds. When there is nothing to report, Fault shows *No fault* and the notes and Last command show *None*. Buttons show *Unknown* until first pressed, which is how Home Assistant shows every button.
+
+## Safe mode
+
+If a Hearth box keeps failing, it stops trying to be clever. From firmware 1.103, after three bad restarts in a row it starts in safe mode and stays there until a different firmware is installed, you press *Leave safe mode*, or six hours pass and it tries again. In safe mode the heater's own controller works exactly as if Hearth were not fitted, but Hearth's thermostat and timers are off, and the box refuses every command that would start, stop or set the heater, a timer or the thermostat. Home Assistant then shows "Hearth is in safe mode: the heater works from its own controller, and Hearth's thermostat and timers are off until it recovers" instead of a generic failure. The *Safe mode* sensor tells you why and when the box will next try again.
 
 ## Install with HACS
 

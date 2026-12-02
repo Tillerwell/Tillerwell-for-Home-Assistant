@@ -25,7 +25,7 @@ from homeassistant.components.number import DOMAIN as NUMBER
 from homeassistant.components.switch import DOMAIN as SWITCH
 from homeassistant.components.switch import SERVICE_TURN_OFF, SERVICE_TURN_ON
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import ATTR_ENTITY_ID, ATTR_TEMPERATURE
+from homeassistant.const import ATTR_ENTITY_ID, ATTR_TEMPERATURE, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
@@ -1265,3 +1265,210 @@ async def test_no_preset_before_1_68(
     heater_care_box(aioclient_mock, state="running", burner_active=True, os_version="1.0067", run_mode="preheat")
     await setup(hass, entry)
     assert "preset_modes" not in hass.states.get(CLIMATE_ID).attributes
+
+
+RECOVERY = {
+    "safe_mode": False,
+    "safe_reason": None,
+    "safe_since": None,
+    "retry_at": None,
+    "bad_boots": 0,
+    "probation": False,
+    "rolled_back": None,
+    "last_restart": {"reason": "power_on", "detail": None, "at": 1796184000, "ran_s": None},
+}
+SAFE_MODE_RECOVERY = {
+    **RECOVERY,
+    "safe_mode": True,
+    "safe_reason": "health: timers",
+    "safe_since": 1796190000,
+    "retry_at": 1796211600,
+    "bad_boots": 3,
+    "last_restart": {"reason": "health", "detail": "timers", "at": 1796189900, "ran_s": 95},
+}
+SAFE_MODE_TEXT = (
+    "Hearth is in safe mode: the heater works from its own controller, and Hearth's thermostat and timers are off "
+    "until it recovers"
+)
+
+
+def recovery_box(aioclient_mock: AiohttpClientMocker, recovery: dict | None = None, **status: object) -> None:
+    """A box on firmware 1.103 or later (a `recovery` object), or older firmware when recovery is None."""
+    body = {**STATUS, **status}
+    if recovery is not None:
+        body["recovery"] = recovery
+    aioclient_mock.get(f"{BASE}/api/info", json=INFO)
+    aioclient_mock.get(f"{BASE}/api/status", json=body)
+    aioclient_mock.get(f"{BASE}/api/timers", json=[])
+    aioclient_mock.post(f"{BASE}/api/cmd", json={"ok": True})
+
+
+def enable_bad_restarts(hass: HomeAssistant, entry: MockConfigEntry) -> str:
+    """Bad restarts is disabled by default: register it enabled before set-up, as the extended sensors are."""
+    entry.add_to_hass(hass)
+    return (
+        er.async_get(hass)
+        .async_get_or_create(
+            "sensor", DOMAIN, f"{INFO['device_name']}_bad_restarts", config_entry=entry, disabled_by=None
+        )
+        .entity_id
+    )
+
+
+async def test_recovery_entities_when_running_normally(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
+) -> None:
+    recovery_box(aioclient_mock, RECOVERY)
+    bad_restarts = enable_bad_restarts(hass, entry)
+    await setup(hass, entry)
+
+    safe = hass.states.get("binary_sensor.hearth_a1b2c3_safe_mode")
+    assert safe.state == "off"
+    assert safe.attributes["device_class"] == "problem"
+    assert safe.attributes["reason"] is None and safe.attributes["since"] is None
+    assert safe.attributes["retry_at"] is None and safe.attributes["bad_restarts"] == 0
+
+    last = hass.states.get("sensor.hearth_a1b2c3_last_restart")
+    assert last.state == "power_on"
+    assert last.attributes["device_class"] == "enum"
+    assert last.attributes["options"] == [
+        "power_on",
+        "brownout",
+        "update",
+        "user",
+        "health",
+        "panic",
+        "watchdog",
+        "rollback",
+    ]
+    assert last.attributes["detail"] is None and last.attributes["ran_for_s"] is None
+    assert last.attributes["at"] == "2026-12-02T04:00:00+00:00"
+    assert hass.states.get(bad_restarts).state == "0"
+
+    entity_registry = er.async_get(hass)
+    for entity_id in ("binary_sensor.hearth_a1b2c3_safe_mode", "sensor.hearth_a1b2c3_last_restart", bad_restarts):
+        assert entity_registry.async_get(entity_id).entity_category is EntityCategory.DIAGNOSTIC
+    assert entity_registry.async_get_entity_id("binary_sensor", DOMAIN, "hearth-a1b2c3_safe_mode")
+    assert entity_registry.async_get_entity_id("sensor", DOMAIN, "hearth-a1b2c3_last_restart")
+    assert entity_registry.async_get_entity_id("button", DOMAIN, "hearth-a1b2c3_leave_safe_mode")
+    # nothing to leave: the button is unavailable
+    assert hass.states.get("button.hearth_a1b2c3_leave_safe_mode").state == "unavailable"
+
+
+async def test_recovery_entities_in_safe_mode(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
+) -> None:
+    recovery_box(aioclient_mock, SAFE_MODE_RECOVERY, auto_note="safe mode")
+    bad_restarts = enable_bad_restarts(hass, entry)
+    await setup(hass, entry)
+
+    safe = hass.states.get("binary_sensor.hearth_a1b2c3_safe_mode")
+    assert safe.state == "on"
+    assert safe.attributes["reason"] == "health: timers"
+    assert safe.attributes["since"] == "2026-12-02T05:40:00+00:00"
+    assert safe.attributes["retry_at"] == "2026-12-02T11:40:00+00:00"
+    assert safe.attributes["bad_restarts"] == 3
+
+    last = hass.states.get("sensor.hearth_a1b2c3_last_restart")
+    assert last.state == "health"
+    assert last.attributes["detail"] == "timers"
+    assert last.attributes["ran_for_s"] == 95
+    assert last.attributes["at"] == "2026-12-02T05:38:20+00:00"
+    assert hass.states.get(bad_restarts).state == "3"
+    assert hass.states.get("button.hearth_a1b2c3_leave_safe_mode").state != "unavailable"
+
+
+async def test_recovery_clock_not_set_gives_no_times(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
+) -> None:
+    """The box sends null for a time it did not know (clock not set), and an unlisted restart reason is unknown."""
+    recovery = {
+        **SAFE_MODE_RECOVERY,
+        "safe_since": None,
+        "retry_at": None,
+        "last_restart": {"reason": "something_new", "detail": None, "at": None, "ran_s": None},
+    }
+    recovery_box(aioclient_mock, recovery)
+    await setup(hass, entry)
+    safe = hass.states.get("binary_sensor.hearth_a1b2c3_safe_mode")
+    assert safe.state == "on" and safe.attributes["since"] is None and safe.attributes["retry_at"] is None
+    last = hass.states.get("sensor.hearth_a1b2c3_last_restart")
+    assert last.state == "unknown" and last.attributes["at"] is None
+
+
+async def test_recovery_entities_unavailable_on_older_firmware(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
+) -> None:
+    """Before firmware 1.103 there is no `recovery`: the new entities are unavailable and nothing else changes."""
+    recovery_box(aioclient_mock)
+    bad_restarts = enable_bad_restarts(hass, entry)
+    await setup(hass, entry)
+    assert hass.states.get("binary_sensor.hearth_a1b2c3_safe_mode").state == "unavailable"
+    assert hass.states.get("sensor.hearth_a1b2c3_last_restart").state == "unavailable"
+    assert hass.states.get(bad_restarts).state == "unavailable"
+    assert hass.states.get("button.hearth_a1b2c3_leave_safe_mode").state == "unavailable"
+    assert hass.states.get("sensor.hearth_a1b2c3_state").state == "idle"
+    assert hass.states.get("binary_sensor.hearth_a1b2c3_heater_link").state == "on"
+
+
+async def test_leave_safe_mode_button(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
+) -> None:
+    recovery_box(aioclient_mock, SAFE_MODE_RECOVERY)
+    await setup(hass, entry)
+    await hass.services.async_call(
+        BUTTON, SERVICE_PRESS, {ATTR_ENTITY_ID: "button.hearth_a1b2c3_leave_safe_mode"}, blocking=True
+    )
+    assert sent(aioclient_mock) == [{"cmd": "safe_mode_exit"}]
+
+
+async def test_leave_safe_mode_refused_when_not_in_safe_mode(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
+) -> None:
+    """The box left safe mode a moment before the press: it answers not_safe_mode and the user is told plainly."""
+    recovery_box(aioclient_mock, SAFE_MODE_RECOVERY)
+    aioclient_mock.post(f"{BASE}/api/cmd", status=409, json={"ok": False, "error": "not_safe_mode"})
+    await setup(hass, entry)
+    with pytest.raises(HomeAssistantError, match="not in safe mode, so there is nothing to leave"):
+        await hass.services.async_call(
+            BUTTON, SERVICE_PRESS, {ATTR_ENTITY_ID: "button.hearth_a1b2c3_leave_safe_mode"}, blocking=True
+        )
+
+
+async def test_safe_mode_refusal_is_a_clear_message(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
+) -> None:
+    """HTTP 409 {"error": "safe_mode"} on a start: the user sees what safe mode means, not "HTTP 409"."""
+    recovery_box(aioclient_mock, SAFE_MODE_RECOVERY)
+    aioclient_mock.post(f"{BASE}/api/cmd", status=409, json={"ok": False, "error": "safe_mode"})
+    await setup(hass, entry)
+    with pytest.raises(HomeAssistantError, match="Hearth is in safe mode: the heater works from its own controller"):
+        await hass.services.async_call(
+            BUTTON, SERVICE_PRESS, {ATTR_ENTITY_ID: "button.hearth_a1b2c3_start_preheat"}, blocking=True
+        )
+    last = hass.states.get("sensor.hearth_a1b2c3_last_start_or_stop")
+    assert last.state == f"Not started: {SAFE_MODE_TEXT}"
+    assert last.attributes["result"] == "refused"
+
+
+async def test_safe_mode_refusal_on_timers_and_climate(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
+) -> None:
+    recovery_box(aioclient_mock, SAFE_MODE_RECOVERY)
+    aioclient_mock.post(f"{BASE}/api/cmd", status=409, json={"ok": False, "error": "safe_mode"})
+    aioclient_mock.put(f"{BASE}/api/timers", status=409, json={"ok": False, "error": "safe_mode"})
+    await setup(hass, entry)
+    with pytest.raises(HomeAssistantError, match="thermostat and timers are off until it recovers"):
+        await hass.services.async_call(
+            DOMAIN,
+            "set_timers",
+            {
+                ATTR_ENTITY_ID: CLIMATE_ID,
+                "timers": [{"mode": "preheat", "start": "06:30", "duration_min": 60, "days": ["mon"]}],
+            },
+            blocking=True,
+        )
+    with pytest.raises(HomeAssistantError, match="Hearth is in safe mode"):
+        await hass.services.async_call(
+            CLIMATE, SERVICE_SET_HVAC_MODE, {ATTR_ENTITY_ID: CLIMATE_ID, ATTR_HVAC_MODE: "heat"}, blocking=True
+        )

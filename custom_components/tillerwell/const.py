@@ -92,3 +92,16 @@ ATTR_TIMERS = "timers"
 ATTR_PRICE = "price"
 ATTR_FROM = "from_date"
 ATTR_MINUTES = "minutes"
+
+# Firmware 1.103 (docs/RECOVERY.md): the status carries a `recovery` object. After three bad restarts in a row the box
+# runs in safe mode: the heater's own controller works, Hearth's thermostat and timers are off, and every command that
+# would start, stop or set the heater, a timer or the thermostat is refused with `safe_mode`.
+RECOVERY_FIELD = "recovery"
+RESTART_REASONS = ["power_on", "brownout", "update", "user", "health", "panic", "watchdog", "rollback"]
+# What the user sees when the box refuses with these reasons (the error is the box's reason code, not text).
+SAFE_MODE_MESSAGE = (
+    "Hearth is in safe mode: the heater works from its own controller, and Hearth's thermostat and timers are off "
+    "until it recovers"
+)
+NOT_SAFE_MODE_MESSAGE = "Hearth is not in safe mode, so there is nothing to leave"
+REFUSAL_MESSAGES = {"safe_mode": SAFE_MODE_MESSAGE, "not_safe_mode": NOT_SAFE_MODE_MESSAGE}

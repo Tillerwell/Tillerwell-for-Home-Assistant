@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .coordinator import HearthCoordinator
+
+
+def iso(epoch: Any) -> str | None:
+    """An epoch from the box as an ISO date and time (UTC), or None when it is missing or not a time."""
+    if not isinstance(epoch, (int, float)) or isinstance(epoch, bool) or epoch <= 0:
+        return None
+    return datetime.fromtimestamp(epoch, tz=UTC).isoformat()
 
 
 class HearthEntity(CoordinatorEntity[HearthCoordinator]):

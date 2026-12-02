@@ -67,6 +67,7 @@
       "heater_care_sensor_stuck": {"name": "Room sensor stuck"},
       "heater_care_no_reading": {"name": "No temperature reading"},
       "heater_care_draught": {"name": "Draught detected"},
+      "safe_mode": {"name": "Safe mode"},
       "fault_active": {"name": "Fault"},
       "locked": {"name": "Heater locked"},
       "fault_held": {"name": "Fault not cleared"},
@@ -88,6 +89,7 @@
       "read_heater_info": {"name": "Read heater info"},
       "prime_fuel": {"name": "Prime fuel"},
       "fan_test": {"name": "Fan test"},
+      "leave_safe_mode": {"name": "Leave safe mode"},
       "unlock_heater": {"name": "Unlock heater"},
       "clear_fault": {"name": "Clear fault"},
       "heater_serviced": {"name": "Heater serviced"},
@@ -130,6 +132,20 @@
       "heater_care_at_limit": {"name": "Heater Care limit"},
       "heater_care_last_run_end": {"name": "Last run ended"},
       "heater_care_early_stop_unseen": {"name": "Early stops"},
+      "last_restart": {
+        "name": "Last restart",
+        "state": {
+          "power_on": "Power on",
+          "brownout": "Low voltage",
+          "update": "Update",
+          "user": "Restarted by request",
+          "health": "Health check",
+          "panic": "Crash",
+          "watchdog": "Watchdog",
+          "rollback": "Rolled back"
+        }
+      },
+      "bad_restarts": {"name": "Bad restarts"},
       "state": {
         "name": "State",
         "state": {

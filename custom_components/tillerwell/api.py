@@ -7,6 +7,8 @@ from typing import Any
 
 import aiohttp
 
+from .const import REFUSAL_MESSAGES
+
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=10)
 
 
@@ -86,14 +88,19 @@ class HearthClient:
                                 local_api_off=True,
                             )
                         raise HearthAuthError("The box has a web password set, which is not supported")
-                    if resp.status == 400:
+                    # 400: the box says why in words; 409: safe mode (firmware 1.103) says so with a reason code
+                    if resp.status in (400, 409):
                         try:
                             data = await resp.json(content_type=None)
                         except (aiohttp.ContentTypeError, ValueError):
                             data = None
                         reason = data.get("error") if isinstance(data, dict) else None
+                        if not isinstance(reason, str):
+                            reason = None
                         care = data.get("care") if isinstance(data, dict) else None
-                        raise HearthRequestError(reason or "The box rejected the request", care)
+                        raise HearthRequestError(
+                            REFUSAL_MESSAGES.get(reason) or reason or "The box rejected the request", care
+                        )
                     if resp.status == 404 and allow_missing:
                         return None
                     if resp.status >= 400:

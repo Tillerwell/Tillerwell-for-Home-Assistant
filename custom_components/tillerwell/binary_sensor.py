@@ -15,8 +15,9 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .const import RECOVERY_FIELD
 from .coordinator import HearthConfigEntry, HearthCoordinator
-from .entity import HearthEntity
+from .entity import HearthEntity, iso
 
 PARALLEL_UPDATES = 0
 
@@ -30,6 +31,22 @@ class HearthBinarySensorDescription(BinarySensorEntityDescription):
     extended: bool = False
     # Worked out from several fields instead of read from one; unavailable when it returns None.
     value_fn: Callable[[dict[str, Any]], bool | None] | None = None
+    # Unavailable on firmware whose status does not carry this field at all.
+    required_field: str | None = None
+
+
+def _recovery(status: dict[str, Any]) -> dict[str, Any]:
+    """The restart and safe mode object (firmware 1.103), empty on older firmware."""
+    recovery = status.get(RECOVERY_FIELD)
+    return recovery if isinstance(recovery, dict) else {}
+
+
+def _safe_mode(status: dict[str, Any]) -> bool | None:
+    """Firmware 1.103: the box runs in safe mode after three bad restarts; unknown without a recovery object."""
+    recovery = status.get(RECOVERY_FIELD)
+    if not isinstance(recovery, dict) or "safe_mode" not in recovery:
+        return None
+    return bool(recovery["safe_mode"])
 
 
 def _locked(status: dict[str, Any]) -> bool | None:
@@ -67,6 +84,16 @@ def _draught(status: dict[str, Any]) -> bool | None:
 
 
 BINARY_SENSORS: tuple[HearthBinarySensorDescription, ...] = (
+    # Hearth 1.103: the box failed three restarts in a row. The heater's own controller still works; Hearth's thermostat
+    # and timers are off and the box refuses any command that would start, stop or set the heater. Unavailable before.
+    HearthBinarySensorDescription(
+        key="safe_mode",
+        translation_key="safe_mode",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        required_field=RECOVERY_FIELD,
+        value_fn=_safe_mode,
+    ),
     # Heater Care: the room sensor has not changed for 15 min while heating, so the controller's reading is used;
     # and no usable temperature at all (a run then stops at the end of its minimum run).
     HearthBinarySensorDescription(
@@ -177,7 +204,16 @@ class HearthBinarySensor(HearthEntity, BinarySensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        """The draught's size and how long the thermostat is still holding off, and how the last one ended."""
+        """Why safe mode began and when it next tries again; the draught's size and how long the thermostat is still
+        holding off, and how the last one ended."""
+        if self.entity_description.key == "safe_mode":
+            recovery = _recovery(self.status)
+            return {
+                "reason": recovery.get("safe_reason"),
+                "since": iso(recovery.get("safe_since")),
+                "retry_at": iso(recovery.get("retry_at")),
+                "bad_restarts": recovery.get("bad_boots"),
+            }
         if self.entity_description.key != "heater_care_draught":
             return None
         thermo = self.status.get("thermo")
@@ -196,5 +232,7 @@ class HearthBinarySensor(HearthEntity, BinarySensorEntity):
     def available(self) -> bool:
         """Extended telemetry is unavailable, not unknown, until the heater sends it."""
         if not super().available:
+            return False
+        if self.entity_description.required_field and self.entity_description.required_field not in self.status:
             return False
         return not self.entity_description.extended or bool(self.status.get("extended_active"))

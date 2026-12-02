@@ -30,9 +30,9 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .const import FUEL_LEVELS, POWER_LEVELS, STATES
+from .const import FUEL_LEVELS, POWER_LEVELS, RECOVERY_FIELD, RESTART_REASONS, STATES
 from .coordinator import HearthConfigEntry, HearthCoordinator, HearthData
-from .entity import HearthEntity
+from .entity import HearthEntity, iso
 from .reasons import clip
 
 PARALLEL_UPDATES = 0
@@ -129,6 +129,27 @@ def _service_due(data: HearthData) -> Any:
 def _health_state(data: HearthData) -> str | None:
     health = data.status.get("heater_health")
     return health.get("state") if isinstance(health, dict) else None
+
+
+def _recovery(data: HearthData) -> dict[str, Any]:
+    """The restart and safe mode object (firmware 1.103), empty on older firmware."""
+    recovery = data.status.get(RECOVERY_FIELD)
+    return recovery if isinstance(recovery, dict) else {}
+
+
+def _last_restart(data: HearthData) -> dict[str, Any]:
+    last = _recovery(data).get("last_restart")
+    return last if isinstance(last, dict) else {}
+
+
+def _last_restart_reason(data: HearthData) -> str | None:
+    """Why the box last restarted; unknown for a reason this version does not list (an enum state must be an option)."""
+    reason = _last_restart(data).get("reason")
+    return reason if reason in RESTART_REASONS else None
+
+
+def _bad_restarts(data: HearthData) -> Any:
+    return _recovery(data).get("bad_boots")
 
 
 def _fault_held_name(data: HearthData) -> str | None:
@@ -339,6 +360,26 @@ def _temperature(key: str, **kwargs: Any) -> HearthSensorDescription:
 
 
 SENSORS: tuple[HearthSensorDescription, ...] = (
+    # Hearth 1.103: why the box last restarted (attributes: detail, at, ran_for_s). Unavailable on older firmware.
+    HearthSensorDescription(
+        key="last_restart",
+        translation_key="last_restart",
+        device_class=SensorDeviceClass.ENUM,
+        options=RESTART_REASONS,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        required_field=RECOVERY_FIELD,
+        value_fn=_last_restart_reason,
+    ),
+    # Hearth 1.103: restarts in a row that went wrong; three put the box in safe mode. Back to 0 once it runs well.
+    HearthSensorDescription(
+        key="bad_restarts",
+        translation_key="bad_restarts",
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        required_field=RECOVERY_FIELD,
+        value_fn=_bad_restarts,
+    ),
     HearthSensorDescription(
         key="state",
         translation_key="state",
@@ -988,6 +1029,9 @@ class HearthSensor(HearthEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         """The heater's fault history, newest first, on its last-fault sensor."""
+        if self.entity_description.key == "last_restart":
+            last = _last_restart(self.coordinator.data)
+            return {"detail": last.get("detail"), "at": iso(last.get("at")), "ran_for_s": last.get("ran_s")}
         if self.entity_description.key == "heater_health":
             health = self.status.get("heater_health")
             if not isinstance(health, dict):
