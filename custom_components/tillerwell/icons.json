@@ -3,6 +3,7 @@
     "binary_sensor": {
       "heater_care_sensor_stuck": {"default": "mdi:thermometer-alert"},
       "heater_care_no_reading": {"default": "mdi:thermometer-off"},
+      "heater_care_draught": {"default": "mdi:window-closed-variant", "state": {"on": "mdi:window-open-variant"}},
       "clock_ok": {"default": "mdi:clock-alert-outline", "state": {"on": "mdi:clock-check-outline"}},
       "controller_seen": {"default": "mdi:remote-off", "state": {"on": "mdi:remote"}},
       "extended_active": {"default": "mdi:radar"},
@@ -52,6 +53,7 @@
       "auto_start_at": {"default": "mdi:thermometer-auto"},
       "set_temperature": {"default": "mdi:thermostat"},
       "heater_care_centre_lift": {"default": "mdi:arrow-up-bold-outline"},
+      "heater_care_start_look_ahead": {"default": "mdi:arrow-collapse-up"},
       "auto_note": {"default": "mdi:message-text-outline"},
       "elapsed_min": {"default": "mdi:timer-outline"},
       "fault_name": {"default": "mdi:alert-circle-outline"},

@@ -820,6 +820,42 @@ async def test_range_lift_older_firmware(
     assert hass.states.get("sensor.hearth_a1b2c3_range_lift").state == "unknown"
 
 
+async def test_draught_and_start_look_ahead(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
+) -> None:
+    """Firmware 1.102: a draught on, its details as attributes, and the start look-ahead."""
+    draught = {"since_s": 90, "fall": 0.6, "ref": 21.0, "hold_left_s": 240}
+    thermo = {**THERMO, "draught": draught, "draught_last": "settled", "early": {"ahead": 0.4}}
+    heater_care_box(aioclient_mock, thermo=thermo)
+    await setup(hass, entry)
+    d = hass.states.get("binary_sensor.hearth_a1b2c3_draught_detected")
+    assert d.state == "on" and "device_class" not in d.attributes
+    assert d.attributes["fall"] == 0.6 and d.attributes["reference_temperature"] == 21.0
+    assert d.attributes["since_s"] == 90 and d.attributes["hold_left_s"] == 240
+    assert d.attributes["last_ended"] == "settled"
+    ahead = hass.states.get("sensor.hearth_a1b2c3_start_look_ahead")
+    assert ahead.state == "0.4" and ahead.attributes["state_class"] == "measurement"
+
+
+async def test_no_draught(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry) -> None:
+    """A 1.102 box with no draught: off, with the last one's ending."""
+    heater_care_box(aioclient_mock, thermo={**THERMO, "draught": None, "draught_last": "recovered"})
+    await setup(hass, entry)
+    d = hass.states.get("binary_sensor.hearth_a1b2c3_draught_detected")
+    assert d.state == "off" and d.attributes["last_ended"] == "recovered"
+    assert d.attributes["hold_left_s"] is None
+
+
+async def test_draught_older_firmware(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
+) -> None:
+    """A box before 1.102 has no draught key: unknown, not off; the look-ahead is unknown too."""
+    heater_care_box(aioclient_mock)
+    await setup(hass, entry)
+    assert hass.states.get("binary_sensor.hearth_a1b2c3_draught_detected").state == "unknown"
+    assert hass.states.get("sensor.hearth_a1b2c3_start_look_ahead").state == "unknown"
+
+
 async def test_heater_care_off_lets_the_run_finish(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
 ) -> None:

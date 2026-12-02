@@ -66,6 +66,7 @@
     "binary_sensor": {
       "heater_care_sensor_stuck": {"name": "Room sensor stuck"},
       "heater_care_no_reading": {"name": "No temperature reading"},
+      "heater_care_draught": {"name": "Draught detected"},
       "fault_active": {"name": "Fault"},
       "locked": {"name": "Heater locked"},
       "fault_held": {"name": "Fault not cleared"},
@@ -121,6 +122,7 @@
       "heater_care_rise_rate": {"name": "Heating speed"},
       "heater_care_dip_below": {"name": "Dip below range"},
       "heater_care_centre_lift": {"name": "Range lift"},
+      "heater_care_start_look_ahead": {"name": "Start look-ahead"},
       "set_temperature": {"name": "Set temperature"},
       "heater_care_holding": {"name": "Heater Care holding stop"},
       "heater_care_reason": {"name": "Heater Care range reason"},

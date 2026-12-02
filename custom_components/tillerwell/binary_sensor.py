@@ -57,6 +57,15 @@ def _thermo_flag(key: str) -> Callable[[dict[str, Any]], bool | None]:
     return read
 
 
+def _draught(status: dict[str, Any]) -> bool | None:
+    """Firmware 1.102: the room sensor fell fast, so a door or window looks open. Off when the box reports none;
+    unknown on older firmware, which has no draught key at all."""
+    thermo = status.get("thermo")
+    if not isinstance(thermo, dict) or "draught" not in thermo:
+        return None
+    return isinstance(thermo["draught"], dict)
+
+
 BINARY_SENSORS: tuple[HearthBinarySensorDescription, ...] = (
     # Heater Care: the room sensor has not changed for 15 min while heating, so the controller's reading is used;
     # and no usable temperature at all (a run then stops at the end of its minimum run).
@@ -72,6 +81,14 @@ BINARY_SENSORS: tuple[HearthBinarySensorDescription, ...] = (
         translation_key="heater_care_no_reading",
         device_class=BinarySensorDeviceClass.PROBLEM,
         value_fn=_thermo_flag("no_reading"),
+    ),
+    # Hearth 1.102: a quick fall in the room sensor looks like a door or window left open. Hearth is guessing from the
+    # temperature, not reading a door contact, so there is no device class (On / Off, not Open / Closed). On for the
+    # whole draught; an idle heater's start waits (hold_left_s), a run already burning carries on.
+    HearthBinarySensorDescription(
+        key="heater_care_draught",
+        translation_key="heater_care_draught",
+        value_fn=_draught,
     ),
     HearthBinarySensorDescription(
         key="fault_active", translation_key="fault_active", device_class=BinarySensorDeviceClass.PROBLEM
@@ -157,6 +174,23 @@ class HearthBinarySensor(HearthEntity, BinarySensorEntity):
             return self.entity_description.value_fn(self.status)
         value = self.status.get(self.entity_description.field or self.entity_description.key)
         return None if value is None else bool(value)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """The draught's size and how long the thermostat is still holding off, and how the last one ended."""
+        if self.entity_description.key != "heater_care_draught":
+            return None
+        thermo = self.status.get("thermo")
+        if not isinstance(thermo, dict) or "draught" not in thermo:
+            return None
+        draught = thermo["draught"] if isinstance(thermo["draught"], dict) else {}
+        return {
+            "fall": draught.get("fall"),
+            "reference_temperature": draught.get("ref"),
+            "since_s": draught.get("since_s"),
+            "hold_left_s": draught.get("hold_left_s"),
+            "last_ended": thermo.get("draught_last"),
+        }
 
     @property
     def available(self) -> bool:

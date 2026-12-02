@@ -178,6 +178,17 @@ def _thermo(key: str, scale: float = 1) -> Callable[[HearthData], Any]:
     return value
 
 
+def _thermo_early(key: str) -> Callable[[HearthData], Any]:
+    """A value from the thermostat's early-start object (thermo.early, firmware 1.60), else None."""
+
+    def value(data: HearthData) -> Any:
+        thermo = data.status.get("thermo")
+        early = thermo.get("early") if isinstance(thermo, dict) else None
+        return early.get(key) if isinstance(early, dict) else None
+
+    return value
+
+
 def _care_temperature(key: str, **kwargs: Any) -> HearthSensorDescription:
     return HearthSensorDescription(
         key=f"heater_care_{key}",
@@ -443,6 +454,18 @@ SENSORS: tuple[HearthSensorDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         required_field="thermo",
         value_fn=_thermo("centre_lift"),
+    ),
+    # Hearth 1.102: how far the thermostat's start point has been raised to allow for the room still falling after a
+    # start (thermo.early.ahead); unknown when the box does not report it.
+    HearthSensorDescription(
+        key="heater_care_start_look_ahead",
+        translation_key="heater_care_start_look_ahead",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        required_field="thermo",
+        value_fn=_thermo_early("ahead"),
     ),
     _care_text("holding"),
     _care_text("reason", entity_category=EntityCategory.DIAGNOSTIC),
