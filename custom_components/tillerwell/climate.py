@@ -58,6 +58,9 @@ TIMER_SCHEMA = vol.Schema(
         vol.Optional("low_c", default=19): vol.All(vol.Coerce(int), vol.Range(min=0, max=30)),
         # the set temperature, to the tenth (Hearth 1.77; older firmware keeps the nearest whole degree)
         vol.Optional("high_c", default=22): vol.All(vol.Coerce(float), vol.Range(min=0, max=30)),
+        # thermostat timers only (Hearth 1.56): start early so the room is at high_c by the start time. Left out, the
+        # box keeps whatever that timer already had, so a list written before this field existed changes nothing
+        vol.Optional("warm_by"): cv.boolean,
     }
 )
 
@@ -73,7 +76,7 @@ def timer_to_wire(timer: dict[str, Any]) -> dict[str, Any]:
     # which older firmware needs (it refuses anything else), with low_c below it
     high = round(timer["high_c"], 1)
     whole = math.floor(high + 0.5)
-    return {
+    wire = {
         "id": timer.get("id") or str(uuid.uuid4()).upper(),
         "enabled": timer["enabled"],
         "mode": timer["mode"],
@@ -85,6 +88,10 @@ def timer_to_wire(timer: dict[str, Any]) -> dict[str, Any]:
         "high_c": whole,
         "high": high,
     }
+    if "warm_by" in timer:
+        # warm by exists only for thermostat timers; the box refuses it on a preheat one
+        wire["warm_by"] = bool(timer["warm_by"]) and timer["mode"] == "thermostat"
+    return wire
 
 
 async def async_setup_entry(

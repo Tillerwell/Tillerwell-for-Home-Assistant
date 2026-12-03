@@ -10,6 +10,7 @@ import aiohttp
 from .const import REFUSAL_MESSAGES
 
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=10)
+CLIENT_HEADERS = {"Hearth-Client": "home_assistant"}
 
 
 class HearthError(Exception):
@@ -75,6 +76,8 @@ class HearthClient:
                     f"{self._base}{path}",
                     json=body,
                     timeout=REQUEST_TIMEOUT,
+                    # firmware 1.104: names Home Assistant in the box's timer change log (GET /api/info "timers_log")
+                    headers=CLIENT_HEADERS,
                 ) as resp:
                     if resp.status == 401:
                         try:

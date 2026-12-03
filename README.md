@@ -141,9 +141,10 @@ data:
       date: "2026-12-24"       # a one-off instead of days
       low_c: 19                # thermostat timers only
       high_c: 22               # to the tenth (19.2) with Hearth 1.77
+      warm_by: true            # thermostat only: start early so it is 22 by 18:00 (Hearth 1.56)
 ```
 
-Optional keys: `id` (a new one is made if you leave it out) and `enabled`. An empty list clears all timers. The box checks every rule (30 minutes between runs, no one-off in the past, and so on) and tells you why if it refuses.
+Optional keys: `id` (a new one is made if you leave it out), `enabled` and `warm_by` (left out, a timer keeps the warm by it already had; the Timers sensor shows each timer's `warm_by`). An empty list clears all timers. The box checks every rule (30 minutes between runs, no one-off in the past, and so on) and tells you why if it refuses.
 
 Timers only fire when the box knows the time and time zone. A boat with no internet has no network time, and the box has no battery clock, so **while the box says its clock is not set, this integration sets its time zone (if it has none) and its time from Home Assistant**. The box ignores this once it has network time.
 

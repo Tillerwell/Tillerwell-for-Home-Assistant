@@ -270,6 +270,42 @@ def _info(section: str, key: str, scale: float = 1) -> Callable[[HearthData], An
     return value
 
 
+def _last_timer_change(data: HearthData) -> dict[str, Any] | None:
+    """The newest entry of the box's timer change log (firmware 1.104), as next_timer attributes; None before 1.104."""
+    log = (data.info or {}).get("timers_log")
+    if not isinstance(log, list) or not log or not isinstance(log[0], dict):
+        return None
+    last = log[0]
+    attrs: dict[str, Any] = {
+        "last_change": last.get("action"),
+        "last_change_at": _iso(last.get("at")),
+        "last_change_via": last.get("via"),
+        "last_change_client": last.get("client"),
+        "last_change_by": last.get("who"),
+    }
+    if last.get("action") != "unchanged":
+        attrs.update(
+            {
+                "last_change_timer": last.get("id"),
+                "last_change_mode": last.get("mode"),
+                "last_change_enabled": last.get("enabled"),
+                "last_change_start": _hhmm(last.get("start_minute")),
+                "last_change_warm_by": last.get("warm_by"),
+            }
+        )
+    # the whole log too: one save can change several timers, and several saves can land between two reads of
+    # /api/info, so the newest entry alone would leave gaps in Home Assistant's history
+    attrs["timers_log"] = [e for e in log if isinstance(e, dict)]
+    return attrs
+
+
+def _hhmm(minute: Any) -> str | None:
+    """Minutes after local midnight as HH:MM."""
+    if not isinstance(minute, int) or not 0 <= minute < 1440:
+        return None
+    return f"{minute // 60:02d}:{minute % 60:02d}"
+
+
 def _iso(epoch: Any) -> str | None:
     """An epoch from the box as an ISO date and time (UTC), or None."""
     if not isinstance(epoch, (int, float)) or epoch <= 0:
@@ -1079,6 +1115,10 @@ class HearthSensor(HearthEntity, SensorEntity):
             thermo = self.status.get("thermo")
             last = thermo.get("last_early_stop") if isinstance(thermo, dict) else None
             return {"last_early_stop": last} if isinstance(last, dict) else None
+        if self.entity_description.key == "next_timer":
+            # firmware 1.104: the last change to the timer list and where it came from (GET /api/info "timers_log"),
+            # kept in Home Assistant's history so a timer that quietly changes can be traced past the box's own 8
+            return _last_timer_change(self.coordinator.data)
         if self.entity_description.key == "auto_start_at":
             # firmware 1.60: thermo.early (start_at, est, net_rate, climb, busy_w)
             thermo = self.status.get("thermo")

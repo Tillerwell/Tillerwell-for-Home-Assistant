@@ -79,6 +79,42 @@ async def test_entities(hass: HomeAssistant, box: AiohttpClientMocker, entry: Mo
     assert hass.states.get("number.hearth_a1b2c3_stop_hysteresis") is None
 
 
+async def test_last_timer_change(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
+) -> None:
+    """Firmware 1.104: the newest timers_log entry shows on Next timer, and the requests name Home Assistant."""
+    log = [
+        {"at": 1796270400, "uptime_s": 86312, "via": "cloud", "client": None, "who": "Kitchen iPad",
+         "action": "changed", "count": 1, "id": "T1", "mode": "preheat", "enabled": True, "start_minute": 240,
+         "warm_by": False},
+        {"at": 1796268000, "uptime_s": 83900, "via": "local", "client": "home_assistant", "who": None,
+         "action": "unchanged", "count": 1, "repeat": 3},
+    ]
+    aioclient_mock.get(f"{BASE}/api/info", json={**INFO, "timers_log": log})
+    aioclient_mock.get(f"{BASE}/api/status", json=dict(STATUS))
+    aioclient_mock.get(f"{BASE}/api/timers", json=TIMERS)
+    await setup(hass, entry)
+    attrs = hass.states.get("sensor.hearth_a1b2c3_next_timer").attributes
+    assert attrs["last_change"] == "changed"
+    assert attrs["last_change_at"].startswith("2026-12-")
+    assert attrs["last_change_via"] == "cloud"
+    assert attrs["last_change_by"] == "Kitchen iPad"
+    assert attrs["last_change_client"] is None
+    assert attrs["last_change_timer"] == "T1"
+    assert attrs["last_change_mode"] == "preheat"
+    assert attrs["last_change_start"] == "04:00"
+    assert attrs["last_change_warm_by"] is False
+    assert attrs["last_change_enabled"] is True
+    assert attrs["timers_log"] == log
+    assert all(call[3] == {"Hearth-Client": "home_assistant"} for call in aioclient_mock.mock_calls)
+
+
+async def test_last_timer_change_absent(hass: HomeAssistant, box: AiohttpClientMocker, entry: MockConfigEntry) -> None:
+    """Before firmware 1.104 there is no timers_log, and Next timer has no last-change attributes."""
+    await setup(hass, entry)
+    assert "last_change" not in hass.states.get("sensor.hearth_a1b2c3_next_timer").attributes
+
+
 async def test_nothing_to_report(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
 ) -> None:
@@ -526,6 +562,29 @@ async def test_set_timers_in_tenths(hass: HomeAssistant, box: AiohttpClientMocke
     put = [c for c in box.mock_calls if c[0] == "PUT"][-1][2]
     assert (put[0]["low_c"], put[0]["high_c"], put[0]["high"]) == (18, 19, 19.2)
     assert (put[1]["low_c"], put[1]["high_c"], put[1]["high"]) == (19, 20, 19.5)
+
+
+async def test_set_timers_warm_by(hass: HomeAssistant, box: AiohttpClientMocker, entry: MockConfigEntry) -> None:
+    """Hearth 1.56: warm_by goes to the box when given (thermostat only), and is left out when not (box keeps it)."""
+    await setup(hass, entry)
+    base = {"start": "05:00", "duration_min": 60, "days": ["mon"], "low_c": 19, "high_c": 20}
+    await hass.services.async_call(
+        DOMAIN,
+        "set_timers",
+        {
+            ATTR_ENTITY_ID: CLIMATE_ID,
+            "timers": [
+                {**base, "id": "A", "mode": "thermostat", "warm_by": True},
+                {**base, "id": "B", "mode": "thermostat", "start": "12:00"},
+                {**base, "id": "C", "mode": "preheat", "start": "18:00", "warm_by": True},
+            ],
+        },
+        blocking=True,
+    )
+    put = [c for c in box.mock_calls if c[0] == "PUT"][-1][2]
+    assert put[0]["warm_by"] is True
+    assert "warm_by" not in put[1]
+    assert put[2]["warm_by"] is False
 
 
 async def test_set_timers_rejected_by_box(
