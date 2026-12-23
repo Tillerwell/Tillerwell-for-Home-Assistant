@@ -1370,15 +1370,24 @@ SAFE_MODE_TEXT = (
 )
 
 
-def recovery_box(aioclient_mock: AiohttpClientMocker, recovery: dict | None = None, **status: object) -> None:
-    """A box on firmware 1.103 or later (a `recovery` object), or older firmware when recovery is None."""
+def recovery_box(
+    aioclient_mock: AiohttpClientMocker, recovery: dict | None = None, *, refuse: str | None = None, **status: object
+) -> None:
+    """A box on firmware 1.103 or later (a `recovery` object), or older firmware when recovery is None.
+
+    `refuse` makes every command answer HTTP 409 with that error code. It has to be set here: the mocker answers
+    with the first match, so a second /api/cmd registered by a test would never be used.
+    """
     body = {**STATUS, **status}
     if recovery is not None:
         body["recovery"] = recovery
     aioclient_mock.get(f"{BASE}/api/info", json=INFO)
     aioclient_mock.get(f"{BASE}/api/status", json=body)
     aioclient_mock.get(f"{BASE}/api/timers", json=[])
-    aioclient_mock.post(f"{BASE}/api/cmd", json={"ok": True})
+    if refuse is None:
+        aioclient_mock.post(f"{BASE}/api/cmd", json={"ok": True})
+    else:
+        aioclient_mock.post(f"{BASE}/api/cmd", status=409, json={"ok": False, "error": refuse})
 
 
 def enable_bad_restarts(hass: HomeAssistant, entry: MockConfigEntry) -> str:
@@ -1504,8 +1513,7 @@ async def test_leave_safe_mode_refused_when_not_in_safe_mode(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
 ) -> None:
     """The box left safe mode a moment before the press: it answers not_safe_mode and the user is told plainly."""
-    recovery_box(aioclient_mock, SAFE_MODE_RECOVERY)
-    aioclient_mock.post(f"{BASE}/api/cmd", status=409, json={"ok": False, "error": "not_safe_mode"})
+    recovery_box(aioclient_mock, SAFE_MODE_RECOVERY, refuse="not_safe_mode")
     await setup(hass, entry)
     with pytest.raises(HomeAssistantError, match="not in safe mode, so there is nothing to leave"):
         await hass.services.async_call(
@@ -1517,8 +1525,7 @@ async def test_safe_mode_refusal_is_a_clear_message(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
 ) -> None:
     """HTTP 409 {"error": "safe_mode"} on a start: the user sees what safe mode means, not "HTTP 409"."""
-    recovery_box(aioclient_mock, SAFE_MODE_RECOVERY)
-    aioclient_mock.post(f"{BASE}/api/cmd", status=409, json={"ok": False, "error": "safe_mode"})
+    recovery_box(aioclient_mock, SAFE_MODE_RECOVERY, refuse="safe_mode")
     await setup(hass, entry)
     with pytest.raises(HomeAssistantError, match="Hearth is in safe mode: the heater works from its own controller"):
         await hass.services.async_call(
@@ -1532,8 +1539,7 @@ async def test_safe_mode_refusal_is_a_clear_message(
 async def test_safe_mode_refusal_on_timers_and_climate(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
 ) -> None:
-    recovery_box(aioclient_mock, SAFE_MODE_RECOVERY)
-    aioclient_mock.post(f"{BASE}/api/cmd", status=409, json={"ok": False, "error": "safe_mode"})
+    recovery_box(aioclient_mock, SAFE_MODE_RECOVERY, refuse="safe_mode")
     aioclient_mock.put(f"{BASE}/api/timers", status=409, json={"ok": False, "error": "safe_mode"})
     await setup(hass, entry)
     with pytest.raises(HomeAssistantError, match="thermostat and timers are off until it recovers"):
