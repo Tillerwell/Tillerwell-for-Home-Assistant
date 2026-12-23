@@ -1442,6 +1442,73 @@ async def test_recovery_entities_when_running_normally(
     assert hass.states.get("button.hearth_a1b2c3_leave_safe_mode").state == "unavailable"
 
 
+LAST_UPDATE = {
+    "version": "1.0105",
+    "ok": True,
+    "error": None,
+    "at": 1796184000,
+    "tries": 3,
+    "resumed": True,
+    "failed": [
+        {"n": 1, "step": "begin", "err": "ESP_ERR_NO_MEM", "bytes": 0, "free_kb": 41, "big_kb": 17},
+        {
+            "n": 2,
+            "step": "broke off",
+            "err": "ESP_ERR_HTTP_CONNECTION_CLOSED",
+            "bytes": 1300000,
+            "free_kb": 52,
+            "big_kb": 28,
+        },
+    ],
+}
+
+
+async def test_last_update_says_why_each_try_failed(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
+) -> None:
+    """Hearth 1.105: the box keeps how its last update went, and why each failed try failed, over the restart."""
+    recovery_box(aioclient_mock, RECOVERY, last_update=LAST_UPDATE)
+    await setup(hass, entry)
+
+    last = hass.states.get("sensor.hearth_a1b2c3_last_update")
+    assert last.state == "installed"
+    assert last.attributes["options"] == ["installed", "failed"]
+    assert last.attributes["version"] == "1.0105" and last.attributes["tries"] == 3
+    assert last.attributes["resumed"] is True and last.attributes["error"] is None
+    assert last.attributes["at"] == "2026-12-02T04:00:00+00:00"
+    assert last.attributes["failed_tries"] == LAST_UPDATE["failed"]
+    entity_registry = er.async_get(hass)
+    assert entity_registry.async_get("sensor.hearth_a1b2c3_last_update").entity_category is EntityCategory.DIAGNOSTIC
+
+
+async def test_last_update_failed_none_recorded_and_older_firmware(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
+) -> None:
+    failed = {**LAST_UPDATE, "ok": False, "error": "download_failed", "tries": 5, "resumed": False, "at": None}
+    recovery_box(aioclient_mock, RECOVERY, last_update=failed)
+    await setup(hass, entry)
+    last = hass.states.get("sensor.hearth_a1b2c3_last_update")
+    assert last.state == "failed"
+    assert last.attributes["error"] == "download_failed" and last.attributes["at"] is None
+
+
+async def test_last_update_unknown_until_recorded(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
+) -> None:
+    recovery_box(aioclient_mock, RECOVERY, last_update=None)
+    await setup(hass, entry)
+    last = hass.states.get("sensor.hearth_a1b2c3_last_update")
+    assert last.state == "unknown" and last.attributes["failed_tries"] == []
+
+
+async def test_last_update_unavailable_before_1_105(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
+) -> None:
+    recovery_box(aioclient_mock, RECOVERY)
+    await setup(hass, entry)
+    assert hass.states.get("sensor.hearth_a1b2c3_last_update").state == "unavailable"
+
+
 async def test_recovery_entities_in_safe_mode(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
 ) -> None:

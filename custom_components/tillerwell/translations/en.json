@@ -145,6 +145,13 @@
           "rollback": "Rolled back"
         }
       },
+      "last_update": {
+        "name": "Last update",
+        "state": {
+          "installed": "Installed",
+          "failed": "Failed"
+        }
+      },
       "bad_restarts": {"name": "Bad restarts"},
       "state": {
         "name": "State",

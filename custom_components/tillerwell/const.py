@@ -97,6 +97,9 @@ ATTR_MINUTES = "minutes"
 # runs in safe mode: the heater's own controller works, Hearth's thermostat and timers are off, and every command that
 # would start, stop or set the heater, a timer or the thermostat is refused with `safe_mode`.
 RECOVERY_FIELD = "recovery"
+# Hearth 1.105: how the last firmware update the box downloaded itself went (`last_update` in the status)
+LAST_UPDATE_FIELD = "last_update"
+UPDATE_RESULTS = ["installed", "failed"]
 RESTART_REASONS = ["power_on", "brownout", "update", "user", "health", "panic", "watchdog", "rollback"]
 # What the user sees when the box refuses with these reasons (the error is the box's reason code, not text).
 SAFE_MODE_MESSAGE = (

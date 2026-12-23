@@ -30,7 +30,15 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .const import FUEL_LEVELS, POWER_LEVELS, RECOVERY_FIELD, RESTART_REASONS, STATES
+from .const import (
+    FUEL_LEVELS,
+    LAST_UPDATE_FIELD,
+    POWER_LEVELS,
+    RECOVERY_FIELD,
+    RESTART_REASONS,
+    STATES,
+    UPDATE_RESULTS,
+)
 from .coordinator import HearthConfigEntry, HearthCoordinator, HearthData
 from .entity import HearthEntity, iso
 from .reasons import clip
@@ -146,6 +154,20 @@ def _last_restart_reason(data: HearthData) -> str | None:
     """Why the box last restarted; unknown for a reason this version does not list (an enum state must be an option)."""
     reason = _last_restart(data).get("reason")
     return reason if reason in RESTART_REASONS else None
+
+
+def _last_update(data: HearthData) -> dict[str, Any]:
+    """The last update the box downloaded itself (firmware 1.105); empty when none is recorded."""
+    last = data.status.get(LAST_UPDATE_FIELD)
+    return last if isinstance(last, dict) else {}
+
+
+def _last_update_result(data: HearthData) -> str | None:
+    """Installed or failed; unknown until the box has recorded an update."""
+    ok = _last_update(data).get("ok")
+    if not isinstance(ok, bool):
+        return None
+    return "installed" if ok else "failed"
 
 
 def _bad_restarts(data: HearthData) -> Any:
@@ -405,6 +427,17 @@ SENSORS: tuple[HearthSensorDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         required_field=RECOVERY_FIELD,
         value_fn=_last_restart_reason,
+    ),
+    # Hearth 1.105: how the last update the box downloaded itself went (attributes: version, tries, resumed, error, at,
+    # failed_tries with each failed try's step, error and memory). Unavailable on older firmware.
+    HearthSensorDescription(
+        key="last_update",
+        translation_key="last_update",
+        device_class=SensorDeviceClass.ENUM,
+        options=UPDATE_RESULTS,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        required_field=LAST_UPDATE_FIELD,
+        value_fn=_last_update_result,
     ),
     # Hearth 1.103: restarts in a row that went wrong; three put the box in safe mode. Back to 0 once it runs well.
     HearthSensorDescription(
@@ -1068,6 +1101,17 @@ class HearthSensor(HearthEntity, SensorEntity):
         if self.entity_description.key == "last_restart":
             last = _last_restart(self.coordinator.data)
             return {"detail": last.get("detail"), "at": iso(last.get("at")), "ran_for_s": last.get("ran_s")}
+        if self.entity_description.key == "last_update":
+            update = _last_update(self.coordinator.data)
+            failed = update.get("failed")
+            return {
+                "version": update.get("version"),
+                "tries": update.get("tries"),
+                "resumed": update.get("resumed"),
+                "error": update.get("error"),
+                "at": iso(update.get("at")),
+                "failed_tries": [t for t in failed if isinstance(t, dict)] if isinstance(failed, list) else [],
+            }
         if self.entity_description.key == "heater_health":
             health = self.status.get("heater_health")
             if not isinstance(health, dict):
