@@ -84,11 +84,30 @@ async def test_last_timer_change(
 ) -> None:
     """Firmware 1.104: the newest timers_log entry shows on Next timer, and the requests name Home Assistant."""
     log = [
-        {"at": 1796270400, "uptime_s": 86312, "via": "cloud", "client": None, "who": "Kitchen iPad",
-         "action": "changed", "count": 1, "id": "T1", "mode": "preheat", "enabled": True, "start_minute": 240,
-         "warm_by": False},
-        {"at": 1796268000, "uptime_s": 83900, "via": "local", "client": "home_assistant", "who": None,
-         "action": "unchanged", "count": 1, "repeat": 3},
+        {
+            "at": 1796270400,
+            "uptime_s": 86312,
+            "via": "cloud",
+            "client": None,
+            "who": "Kitchen iPad",
+            "action": "changed",
+            "count": 1,
+            "id": "T1",
+            "mode": "preheat",
+            "enabled": True,
+            "start_minute": 240,
+            "warm_by": False,
+        },
+        {
+            "at": 1796268000,
+            "uptime_s": 83900,
+            "via": "local",
+            "client": "home_assistant",
+            "who": None,
+            "action": "unchanged",
+            "count": 1,
+            "repeat": 3,
+        },
     ]
     aioclient_mock.get(f"{BASE}/api/info", json={**INFO, "timers_log": log})
     aioclient_mock.get(f"{BASE}/api/status", json=dict(STATUS))
