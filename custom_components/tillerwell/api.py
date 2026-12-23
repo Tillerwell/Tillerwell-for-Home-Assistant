@@ -8,6 +8,7 @@ from typing import Any
 import aiohttp
 
 from .const import REFUSAL_MESSAGES
+from .faults import tidy_fault_names
 
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=10)
 CLIENT_HEADERS = {"Hearth-Client": "home_assistant"}
@@ -144,7 +145,7 @@ class HearthClient:
         data = await self._request("GET", "/api/status")
         if not isinstance(data, dict):
             raise HearthConnectionError("Unexpected status document")
-        return data
+        return tidy_fault_names(data)
 
     async def get_timers(self) -> list[dict[str, Any]]:
         """The saved timer list."""
